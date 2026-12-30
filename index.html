@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>宝子今天吃什么</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;text-align:center;
+ font-family:system-ui,sans-serif;
+ background:#fff8e8;color:#253b32;
+}
+main{max-width:480px;margin:auto;padding:25px 15px}
+h1{font-size:36px;margin:22px 0}
+h1 span{color:#ff6045}
+button{
+ border:2px solid #253b32;
+ border-radius:30px;padding:12px 24px;
+ font-size:16px;font-weight:bold;
+ background:white;color:#253b32;
+ cursor:pointer;
+}
+.active{background:#253b32;color:white}
+.wheel{
+ position:relative;
+ width:min(90vw,390px);
+ margin:32px auto 24px;
+}
+canvas{
+ width:100%;display:block;
+ border-radius:50%;
+ border:7px solid #ffbd45;
+ box-shadow:0 5px 0 #253b32;
+ outline:3px solid #253b32;
+}
+.pointer{
+ position:absolute;top:-23px;
+ left:50%;transform:translateX(-50%);
+ font-size:40px;color:#ff5036;
+ z-index:2;
+}
+#start{
+ width:85%;background:#ff7957;
+ font-size:22px;box-shadow:0 4px #253b32;
+ padding:15px;
+}
+#result{
+ font-size:26px;font-weight:bold;
+ margin:20px 0;color:#e55335;
+}
+.record{
+ background:white;border:2px solid;
+ border-radius:18px;padding:18px;
+ display:flex;justify-content:space-around;
+ margin:20px 0;line-height:2;
+}
+small{color:#777}
+.tools{margin-top:18px}
+.tools button{font-size:14px;padding:9px 17px}
+textarea{
+ width:100%;height:240px;
+ border-radius:12px;padding:15px;
+ font-size:16px;margin:12px 0;
+}
+dialog{
+ border:2px solid #253b32;
+ border-radius:20px;width:90%;
+ max-width:400px;background:#fff8e8;
+}
+button:disabled{opacity:.65}
+</style>
+</head>
+<body>
+<main>
+<small>📍 到点吃饭了呀</small>
+<h1>今天吃点<span>啥？</span></h1>
+
+<button id="l" onclick="change(0)">☀️ 午饭</button>
+<button id="d" onclick="change(1)">🌙 晚饭</button>
+
+<div class="tools">
+<button onclick="refresh()">🔄 换一批</button>
+<button onclick="edit()">✏️ 修改菜单</button>
+</div>
+
+<div class="wheel">
+<div class="pointer">▼</div>
+<canvas id="wheel" width="800" height="800"></canvas>
+</div>
+
+<button id="start" onclick="spin()">🎲 转一下，开饭！</button>
+<div id="result">今天吃什么？</div>
+
+<div class="record">
+<div>☀️ 今日午饭<br><b id="a">待揭晓</b></div>
+<div>🌙 今日晚饭<br><b id="b">待揭晓</b></div>
+</div>
+
+<small>食堂选择困难症专用 </small>
+
+<dialog id="box">
+<h3>自定义菜单</h3>
+每行填写一道菜
+<textarea id="menu"></textarea>
+<button onclick="save()">保存</button>
+<button onclick="box.close()">取消</button>
+</dialog>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+
+const original=[
+`黄焖鸡米饭 烤肉拌饭 麻辣香锅
+鸡排饭 石锅拌饭 鱼香肉丝饭
+土豆牛肉饭 自选快餐 宫保鸡丁饭
+咖喱鸡饭 兰州拉面 重庆小面
+河南烩面 炒河粉 鸡公煲
+铁板炒饭 大盘鸡拌面 手工水饺
+煲仔饭 猪脚饭 麻辣烫
+砂锅土豆粉 肉夹馍凉皮 牛肉面
+黑椒鸡柳饭 寿司 烤鸭饭
+酸菜鱼饭 滑蛋饭 汉堡套餐
+番茄牛腩饭 麻辣拌 蛋炒饭
+木桶饭 瓦香鸡 麻辣鸡丝面`,
+`手工水饺 牛肉面 砂锅米线
+麻辣烫 馄饨 蛋炒饭
+螺蛳粉 酸辣粉 炒河粉
+鸡蛋灌饼 肉夹馍 热干面
+番茄鸡蛋面 牛肉汤配饼 煲仔饭
+鸡丝凉面 河南烩面 砂锅粥
+自选快餐 烤肉拌饭 麻辣香锅
+炒饼 凉皮 重庆小面
+酸汤水饺 兰州拉面 烤冷面
+炸酱面 麻酱拌面 黄焖鸡米饭
+砂锅土豆粉 煎饼果子 烤鸭饭
+米皮 鸡蛋炒面 小笼包配粥`
+].map(s=>s.split(/\s+/));
+
+function read(key,fallback){
+ try{return JSON.parse(localStorage.getItem(key))||fallback}
+ catch{return fallback}
+}
+
+function write(key,value){
+ try{localStorage.setItem(key,JSON.stringify(value))}
+ catch{}
+}
+
+const date=()=>new Date(Date.now()+28800000)
+.toISOString().slice(0,10);
+
+let menus=read("foodMenu",original.slice());
+let records=read("food"+date(),["",""]);
+let day=date();
+let mode=new Date().getHours()>=15?1:0;
+let foods=[],angle=0,running=false;
+
+const ctx=$("wheel").getContext("2d");
+
+const colors=[
+"#FFD785","#FFAE98","#A8DEC5","#FFF0C2",
+"#C8D9FF","#FFCA99","#CDBEF4","#BEE8DA"
+];
+
+function update(){
+ if(day!==date()){
+ day=date();
+ records=read("food"+day,["",""]);
+ }
+ $("a").textContent=records[0]||"待揭晓";
+ $("b").textContent=records[1]||"待揭晓";
+}
+
+function shuffle(arr){
+ let a=[...arr];
+ for(let i=a.length-1;i>0;i--){
+ let j=Math.floor(Math.random()*(i+1));
+ [a[i],a[j]]=[a[j],a[i]];
+ }
+ return a;
+}
+
+function draw(){
+ ctx.clearRect(0,0,800,800);
+ let n=foods.length;
+ let step=2*Math.PI/n;
+
+ foods.forEach((food,i)=>{
+ let t=angle+i*step-Math.PI/2;
+
+ ctx.beginPath();
+ ctx.moveTo(400,400);
+ ctx.arc(400,400,397,t-step/2,t+step/2);
+ ctx.closePath();
+ ctx.fillStyle=colors[i%8];
+ ctx.fill();
+ ctx.strokeStyle="#253b32";
+ ctx.lineWidth=3;
+ ctx.stroke();
+
+ ctx.save();
+ ctx.translate(400,400);
+ ctx.rotate(t);
+ ctx.fillStyle="#253b32";
+ ctx.font="bold 30px sans-serif";
+ ctx.textAlign="center";
+ ctx.textBaseline="middle";
+ ctx.fillText(food,253,0,230);
+ ctx.restore();
+ });
+
+ ctx.beginPath();
+ ctx.arc(400,400,92,0,Math.PI*2);
+ ctx.fillStyle="#fff";
+ ctx.fill();
+ ctx.stroke();
+ ctx.font="85px sans-serif";
+ ctx.textAlign="center";
+ ctx.textBaseline="middle";
+ ctx.fillText("🍚",400,405);
+}
+
+function refresh(){
+ if(running)return;
+ update();
+ let pool=menus[mode].filter(x=>x!==records[1-mode]);
+ let fresh=shuffle(pool.filter(x=>!foods.includes(x)));
+ let old=shuffle(pool.filter(x=>foods.includes(x)));
+ foods=[...fresh,...old].slice(0,8);
+ angle=0;
+ draw();
+ $("result").textContent="今天吃什么？";
+}
+
+function change(m){
+ if(running)return;
+ mode=m;
+ $("l").className=m===0?"active":"";
+ $("d").className=m===1?"acti
